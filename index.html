@@ -228,7 +228,7 @@
 
     <!-- MODAL: MANUAL ADD ITEM -->
     <div id="modal-add-item" class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
-        <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full overflow-hidden">
+        <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-lg w-full overflow-hidden">
             <div class="bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between">
                 <h3 class="text-sm font-bold flex items-center gap-2">
                     <i class="fa-solid fa-plus-circle text-emerald-400"></i>
@@ -267,6 +267,26 @@
                     <div>
                         <label class="block font-bold text-slate-700 mb-1">Case Mark</label>
                         <input type="text" id="add-casemark" placeholder="HK / ASIA" class="w-full px-3 py-2 border border-slate-300 rounded-lg mono-font">
+                    </div>
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block font-bold text-slate-700 mb-1">Rework (N列)</label>
+                        <input type="text" id="add-rework" placeholder="例如: NONE" class="w-full px-3 py-2 border border-slate-300 rounded-lg mono-font">
+                    </div>
+                    <div>
+                        <label class="block font-bold text-slate-700 mb-1">入荷日 (O列)</label>
+                        <input type="text" id="add-arrivaldate" placeholder="例如: 2026-11-09" class="w-full px-3 py-2 border border-slate-300 rounded-lg mono-font">
+                    </div>
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block font-bold text-slate-700 mb-1">Factory (P列)</label>
+                        <input type="text" id="add-factory" placeholder="例如: IDEA KIDS" class="w-full px-3 py-2 border border-slate-300 rounded-lg mono-font">
+                    </div>
+                    <div>
+                        <label class="block font-bold text-slate-700 mb-1">Battery (Q列)</label>
+                        <input type="text" id="add-battery" placeholder="例如: CR2032×1(INCLUDED)" class="w-full px-3 py-2 border border-slate-300 rounded-lg mono-font">
                     </div>
                 </div>
                 <div class="pt-3 flex justify-end gap-2 border-t border-slate-100">
@@ -385,115 +405,569 @@
             });
         }
 
-        function parseCustomerOrderWorkbook(wb, fileName) {
-            const sheetName = wb.SheetNames.includes('SO')
-                ? 'SO'
-                : (wb.SheetNames.includes('PL') ? 'PL' : wb.SheetNames[0]);
-            const ws = wb.Sheets[sheetName];
-            const aoa = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
-
-            let invoiceNo = fileName.replace(/\.[^/.]+$/, '');
-            let consignee = '';
-            let destination = '';
-            let deliveryMonth = '';
-
-            for (let r = 0; r < Math.min(26, aoa.length); r++) {
-                const row = aoa[r] || [];
-                for (let c = 0; c < row.length; c++) {
-                    const val = String(row[c] || '').trim();
-                    const upper = val.toUpperCase();
-                    if (upper.startsWith('INVOICE NO') && row[c + 1]) {
-                        invoiceNo = String(row[c + 1]).trim();
-                    }
-                    if (upper === 'CONSIGNEE' && aoa[r + 1] && aoa[r + 1][c + 1]) {
-                        consignee = String(aoa[r + 1][c + 1]).trim();
-                    }
-                    if ((upper === 'PLACE OF DELIVERY' || upper === 'PORT OF DISCHARGE') && aoa[r + 1] && aoa[r + 1][c]) {
-                        destination = String(aoa[r + 1][c]).trim();
-                    }
-                    if (upper.startsWith('DELIVERY DATE') && aoa[r + 2]) {
-                        const foundMonth = aoa[r + 2].find(x => String(x || '').trim() !== '');
-                        if (foundMonth) deliveryMonth = String(foundMonth).trim();
-                    }
+        function formatExcelCellDate(val) {
+            if (val === null || val === undefined || val === '') return '';
+            if (typeof val === 'number' && val > 25000 && val < 90000) {
+                const parsed = XLSX.SSF.parse_date_code(val);
+                if (parsed && parsed.y && parsed.m && parsed.d) {
+                    return `${parsed.y}-${String(parsed.m).padStart(2, '0')}-${String(parsed.d).padStart(2, '0')}`;
                 }
             }
-
-            let headerRowIdx = -1;
-            // SO 工作表預設欄位：A=0(Item#), B=1(Mat#), C=2(JAN), D=3(Desc), F=5(CaseMark), G=6(pcs), H=7(CTNS), I=8(pcs/ctns), J=9(kgs), K=10(M3)
-            let colMap = { itemNo: 0, matNo: 1, jan: 2, desc: 3, caseMark: 5, pcs: 6, ctns: 7, pack: 8, kgs: 9, cbm: 10 };
-
-            for (let r = 20; r < Math.min(40, aoa.length); r++) {
-                const row = aoa[r] || [];
-                const janCol = row.findIndex(cell => String(cell || '').trim().toLowerCase().includes('jan'));
-                if (janCol !== -1) {
-                    headerRowIdx = r;
-                    colMap.jan = janCol;
-                    row.forEach((cell, idx) => {
-                        const h = String(cell || '').trim().toLowerCase();
-                        if (h.includes('item #') || h === 'item') colMap.itemNo = idx;
-                        else if (h.includes('material') || h.includes('sku')) colMap.matNo = idx;
-                        else if (h.includes('item name') || h.includes('description')) colMap.desc = idx;
-                        else if (h.includes('case mark')) colMap.caseMark = idx;
-                        else if (h === 'pcs' || h.includes('pc(s)')) colMap.pcs = idx;
-                        else if (h === 'ctns' || h.includes('ctn(s)')) colMap.ctns = idx;
-                        else if (h.includes('pcs/ctns') || h.includes('pack')) colMap.pack = idx;
-                        else if (h === 'kgs' || h === 'kg' || h.includes('gross weight')) colMap.kgs = idx;
-                        else if (h === 'm3' || h.includes('cbm')) colMap.cbm = idx;
-                    });
-                    break;
-                }
+            if (val instanceof Date && !isNaN(val)) {
+                return `${val.getFullYear()}-${String(val.getMonth() + 1).padStart(2, '0')}-${String(val.getDate()).padStart(2, '0')}`;
             }
-
-            const items = [];
-            const startRow = headerRowIdx >= 0 ? headerRowIdx + 2 : 29;
-
-            for (let r = startRow; r < aoa.length; r++) {
-                const row = aoa[r] || [];
-                const rawJan = String(row[colMap.jan] || '').trim();
-                const rowStr = row.join(' ').toUpperCase();
-                if (rowStr.includes('TOTAL') && !/^\d{8,14}$/.test(rawJan)) break;
-
-                const cleanJan = rawJan.replace(/\.0$/, '').trim();
-                if (/^\d{8,14}$/.test(cleanJan)) {
-                    const ctnsVal = parseFloat(row[colMap.ctns]) || 0;
-                    const pcsVal = parseFloat(row[colMap.pcs]) || 0;
-                    const packVal = parseFloat(row[colMap.pack]) || (ctnsVal > 0 ? Math.round(pcsVal / ctnsVal) : 0);
-                    const kgsVal = parseFloat(row[colMap.kgs]) || 0;
-                    const cbmVal = parseFloat(row[colMap.cbm]) || 0;
-
-                    if (ctnsVal > 0 || pcsVal > 0) {
-                        items.push({
-                            uid: itemUidCounter++,
-                            invoiceNo: invoiceNo,
-                            fileName: fileName,
-                            itemNo: String(row[colMap.itemNo] || '').trim(),
-                            matNo: String(row[colMap.matNo] || '').trim(),
-                            jan: cleanJan,
-                            desc: String(row[colMap.desc] || '').trim(),
-                            caseMark: String(row[colMap.caseMark] || '').trim(),
-                            pcs: pcsVal,
-                            ctns: ctnsVal,
-                            pack: packVal,
-                            kgs: kgsVal,
-                            cbm: cbmVal,
-                            included: true
-                        });
-                    }
-                }
-            }
-
-            return {
-                id: 'ord_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
-                fileName,
-                invoiceNo,
-                consignee,
-                destination,
-                deliveryMonth,
-                selected: true,
-                items
-            };
+            return String(val).trim();
         }
 
+function parseCustomerOrderWorkbook(wb, fileName) {
+    const normalizeText = (value) => {
+        if (value === null || value === undefined) return '';
+        return String(value)
+            .replace(/\u00A0/g, ' ')
+            .replace(/\r?\n/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+    };
+
+    const normalizeHeader = (value) => {
+        return normalizeText(value)
+            .toLowerCase()
+            .replace(/[._-]/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+    };
+
+    const normalizeJan = (value) => {
+        if (value === null || value === undefined || value === '') return '';
+
+        if (typeof value === 'number' && Number.isFinite(value)) {
+            return Math.trunc(value).toString();
+        }
+
+        let text = normalizeText(value);
+
+        // Handle values such as 4582769908514.0
+        text = text.replace(/\.0+$/, '');
+
+        // Handle scientific notation if Excel/SheetJS returns it as text
+        if (/^\d+(\.\d+)?e\+\d+$/i.test(text)) {
+            const numericValue = Number(text);
+            if (Number.isFinite(numericValue)) {
+                text = Math.trunc(numericValue).toString();
+            }
+        }
+
+        // Remove spaces and common barcode separators only
+        text = text.replace(/[\s-]/g, '');
+
+        return text;
+    };
+
+    const parseNumber = (value) => {
+        if (value === null || value === undefined || value === '') return 0;
+
+        if (typeof value === 'number') {
+            return Number.isFinite(value) ? value : 0;
+        }
+
+        const text = normalizeText(value)
+            .replace(/,/g, '')
+            .replace(/[^\d.+-]/g, '');
+
+        const result = Number.parseFloat(text);
+        return Number.isFinite(result) ? result : 0;
+    };
+
+    const findNamedSheet = (names) => {
+        for (const wantedName of names) {
+            const found = wb.SheetNames.find(
+                name => normalizeHeader(name) === normalizeHeader(wantedName)
+            );
+
+            if (found) return found;
+        }
+
+        return null;
+    };
+
+    const sheetName =
+        findNamedSheet(['SO']) ||
+        findNamedSheet(['PL']) ||
+        wb.SheetNames[0];
+
+    if (!sheetName || !wb.Sheets[sheetName]) {
+        console.warn('[Order Parser] 無法取得 worksheet', {
+            fileName,
+            sheetNames: wb.SheetNames
+        });
+        return null;
+    }
+
+    const ws = wb.Sheets[sheetName];
+
+    /*
+     * raw:true:
+     * 保留 Excel 原生數值，避免 JAN 被格式化成科學記號。
+     *
+     * defval:'':
+     * 空白儲存格仍保留欄位位置。
+     *
+     * blankrows:true:
+     * 保留空行，Excel row number 與 AOA index 不會失去對應。
+     */
+    const aoa = XLSX.utils.sheet_to_json(ws, {
+        header: 1,
+        raw: true,
+        defval: '',
+        blankrows: true
+    });
+
+    let invoiceNo = fileName.replace(/\.[^/.]+$/, '');
+    let consignee = '';
+    let destination = '';
+    let deliveryMonth = '';
+
+    // ================================================================
+    // Document information
+    // ================================================================
+    for (let r = 0; r < Math.min(30, aoa.length); r++) {
+        const row = Array.isArray(aoa[r]) ? aoa[r] : [];
+
+        for (let c = 0; c < row.length; c++) {
+            const originalValue = normalizeText(row[c]);
+            const upper = originalValue.toUpperCase();
+
+            if (
+                (
+                    upper.startsWith('INVOICE NO') ||
+                    upper.startsWith('INVOICE NO.') ||
+                    upper.startsWith('INVOICE NUMBER')
+                ) &&
+                normalizeText(row[c + 1])
+            ) {
+                invoiceNo = normalizeText(row[c + 1]);
+            }
+
+            if (upper === 'CONSIGNEE') {
+                const candidates = [
+                    aoa[r + 1]?.[c],
+                    aoa[r + 1]?.[c + 1],
+                    aoa[r]?.[c + 1],
+                    aoa[r + 2]?.[c],
+                    aoa[r + 2]?.[c + 1]
+                ];
+
+                const found = candidates
+                    .map(normalizeText)
+                    .find(value => value !== '');
+
+                if (found) consignee = found;
+            }
+
+            if (
+                upper === 'PLACE OF DELIVERY' ||
+                upper === 'PORT OF DISCHARGE'
+            ) {
+                const candidates = [
+                    aoa[r + 1]?.[c],
+                    aoa[r + 1]?.[c + 1],
+                    aoa[r]?.[c + 1]
+                ];
+
+                const found = candidates
+                    .map(normalizeText)
+                    .find(value => value !== '');
+
+                if (found) destination = found;
+            }
+
+            if (
+                upper.startsWith('DELIVERY DATE') ||
+                upper.startsWith('DELIVERY MONTH')
+            ) {
+                const searchRows = [
+                    aoa[r],
+                    aoa[r + 1],
+                    aoa[r + 2]
+                ];
+
+                for (const searchRow of searchRows) {
+                    if (!Array.isArray(searchRow)) continue;
+
+                    const found = searchRow
+                        .slice(c + 1)
+                        .map(normalizeText)
+                        .find(value => value !== '');
+
+                    if (found) {
+                        deliveryMonth = found;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    // ================================================================
+    // Header detection
+    // ================================================================
+    let headerRowIdx = -1;
+
+    const colMap = {
+        itemNo: -1,
+        matNo: -1,
+        jan: -1,
+        desc: -1,
+        caseMark: -1,
+        pcs: -1,
+        ctns: -1,
+        pack: -1,
+        kgs: -1,
+        cbm: -1,
+        rework: -1,
+        arrivalDate: -1,
+        factory: -1,
+        battery: -1
+    };
+
+    const applyMainHeaderRow = (targetRow) => {
+        const row = Array.isArray(targetRow) ? targetRow : [];
+
+        row.forEach((cell, idx) => {
+            const h = normalizeHeader(cell);
+            if (!h) return;
+
+            if (
+                h.includes('jan no') ||
+                h.includes('jan code') ||
+                h === 'jan' ||
+                h.includes('barcode')
+            ) {
+                colMap.jan = idx;
+                return;
+            }
+
+            if (
+                h.includes('item code') ||
+                h.includes('item no') ||
+                h === 'item #' ||
+                h === 'item'
+            ) {
+                colMap.itemNo = idx;
+                return;
+            }
+
+            if (
+                h.includes('material no') ||
+                h.includes('material code') ||
+                h.includes('sku no') ||
+                h === 'sku'
+            ) {
+                colMap.matNo = idx;
+                return;
+            }
+
+            if (
+                h.includes('item name') ||
+                h.includes('item description') ||
+                h === 'description'
+            ) {
+                colMap.desc = idx;
+                return;
+            }
+
+            if (h.includes('case mark')) {
+                colMap.caseMark = idx;
+                return;
+            }
+
+            if (
+                h === 'pcs' ||
+                h === 'pc(s)' ||
+                h === 'quantity pcs' ||
+                h.includes('quantity / pc')
+            ) {
+                colMap.pcs = idx;
+                return;
+            }
+
+            // Pack must be checked before CTNS.
+            if (
+                h.includes('pcs/ctns') ||
+                h.includes('pcs / ctns') ||
+                h.includes('pcs/ctn') ||
+                h.includes('pcs / ctn') ||
+                h.includes('pack')
+            ) {
+                colMap.pack = idx;
+                return;
+            }
+
+            if (
+                h === 'ctns' ||
+                h === 'ctn(s)' ||
+                h === 'ctn' ||
+                h.includes('quantity / ctn')
+            ) {
+                colMap.ctns = idx;
+                return;
+            }
+
+            /*
+             * Only total KGS / M3 columns are used here.
+             * Do not allow Gross Wt/CTN or CBM/CTN to overwrite them.
+             */
+            if (
+                h === 'kgs' ||
+                h === 'kg' ||
+                h === 'gross weight' ||
+                h === 'weight kgs'
+            ) {
+                colMap.kgs = idx;
+                return;
+            }
+
+            if (
+                h === 'm3' ||
+                h === 'measurement' ||
+                h === 'total cbm' ||
+                h === 'ttl cbm'
+            ) {
+                colMap.cbm = idx;
+            }
+        });
+    };
+
+    const applySupplementHeaderRow = (targetRow) => {
+        const row = Array.isArray(targetRow) ? targetRow : [];
+
+        row.forEach((cell, idx) => {
+            const h = normalizeHeader(cell);
+            if (!h) return;
+
+            if (h.includes('rework')) {
+                colMap.rework = idx;
+            } else if (
+                h.includes('入荷日') ||
+                h.includes('arrival') ||
+                h === 'eta'
+            ) {
+                colMap.arrivalDate = idx;
+            } else if (h.includes('factory')) {
+                colMap.factory = idx;
+            } else if (h.includes('battery')) {
+                colMap.battery = idx;
+            }
+        });
+    };
+
+    /*
+     * Search the whole practical header area rather than only fixed rows.
+     * A valid header row should contain JAN plus at least one other product
+     * field, preventing accidental detection of metadata text.
+     */
+    const headerSearchLimit = Math.min(100, aoa.length);
+
+    for (let r = 0; r < headerSearchLimit; r++) {
+        const row = Array.isArray(aoa[r]) ? aoa[r] : [];
+        const normalized = row.map(normalizeHeader);
+
+        const hasJan = normalized.some(h =>
+            h.includes('jan no') ||
+            h.includes('jan code') ||
+            h === 'jan'
+        );
+
+        const hasProductField = normalized.some(h =>
+            h.includes('item code') ||
+            h.includes('item no') ||
+            h.includes('item name') ||
+            h.includes('description') ||
+            h === 'pcs' ||
+            h === 'ctns'
+        );
+
+        if (hasJan && hasProductField) {
+            headerRowIdx = r;
+            applyMainHeaderRow(row);
+
+            // Supplement headers may be on the next 1–2 rows.
+            applySupplementHeaderRow(aoa[r + 1]);
+            applySupplementHeaderRow(aoa[r + 2]);
+            break;
+        }
+    }
+
+    /*
+     * Fallback for the known SO format.
+     * Applied individually, so successfully detected columns are preserved.
+     */
+    const knownSoColumns = {
+        itemNo: 0,
+        matNo: 1,
+        jan: 2,
+        desc: 3,
+        caseMark: 5,
+        pcs: 6,
+        ctns: 7,
+        pack: 8,
+        kgs: 9,
+        cbm: 10,
+        rework: 13,
+        arrivalDate: 14,
+        factory: 15,
+        battery: 16
+    };
+
+    Object.keys(knownSoColumns).forEach(key => {
+        if (colMap[key] < 0) {
+            colMap[key] = knownSoColumns[key];
+        }
+    });
+
+    // ================================================================
+    // Product row detection
+    // ================================================================
+    const items = [];
+    const rejectedRows = [];
+
+    /*
+     * Begin immediately after the detected header.
+     * This supports both:
+     * Row 28 header → Row 29 supplement → Row 30 product
+     * and header → product formats.
+     *
+     * Each row is validated by JAN, so scanning the supplement row is safe.
+     */
+    const startRow = headerRowIdx >= 0
+        ? headerRowIdx + 1
+        : 0;
+
+    let consecutiveBlankProductRows = 0;
+
+    for (let r = startRow; r < aoa.length; r++) {
+        const row = Array.isArray(aoa[r]) ? aoa[r] : [];
+
+        const rawJanValue = row[colMap.jan];
+        const jan = normalizeJan(rawJanValue);
+        const rowText = row.map(normalizeText).join(' ').toUpperCase();
+
+        const pcsVal = parseNumber(row[colMap.pcs]);
+        const ctnsVal = parseNumber(row[colMap.ctns]);
+
+        const hasAnyProductValue =
+            normalizeText(row[colMap.itemNo]) !== '' ||
+            normalizeText(row[colMap.matNo]) !== '' ||
+            jan !== '' ||
+            normalizeText(row[colMap.desc]) !== '' ||
+            pcsVal !== 0 ||
+            ctnsVal !== 0;
+
+        if (!hasAnyProductValue) {
+            consecutiveBlankProductRows++;
+
+            // Do not stop too early because sample sections may be much lower.
+            continue;
+        }
+
+        consecutiveBlankProductRows = 0;
+
+        const isTotalRow =
+            /\bGRAND TOTAL\b/.test(rowText) ||
+            /\bSUBTOTAL\b/.test(rowText) ||
+            row.some(cell => normalizeHeader(cell) === 'total');
+
+        if (isTotalRow && !/^\d{8,14}$/.test(jan)) {
+            continue;
+        }
+
+        if (!/^\d{8,14}$/.test(jan)) {
+            rejectedRows.push({
+                excelRow: r + 1,
+                reason: 'JAN invalid',
+                rawJan: rawJanValue,
+                normalizedJan: jan,
+                itemNo: normalizeText(row[colMap.itemNo]),
+                pcs: pcsVal,
+                ctns: ctnsVal
+            });
+            continue;
+        }
+
+        if (pcsVal <= 0 && ctnsVal <= 0) {
+            rejectedRows.push({
+                excelRow: r + 1,
+                reason: 'PCS and CTNS are both zero',
+                rawJan: rawJanValue,
+                normalizedJan: jan,
+                itemNo: normalizeText(row[colMap.itemNo]),
+                pcs: pcsVal,
+                ctns: ctnsVal
+            });
+            continue;
+        }
+
+        const packCellValue = parseNumber(row[colMap.pack]);
+        const packVal = packCellValue > 0
+            ? packCellValue
+            : (
+                ctnsVal > 0
+                    ? Math.round(pcsVal / ctnsVal)
+                    : pcsVal
+            );
+
+        items.push({
+            uid: itemUidCounter++,
+            invoiceNo,
+            fileName,
+            itemNo: normalizeText(row[colMap.itemNo]),
+            matNo: normalizeText(row[colMap.matNo]),
+            jan,
+            desc: normalizeText(row[colMap.desc]),
+            caseMark: normalizeText(row[colMap.caseMark]),
+            pcs: pcsVal,
+            ctns: ctnsVal,
+            pack: packVal,
+            kgs: parseNumber(row[colMap.kgs]),
+            cbm: parseNumber(row[colMap.cbm]),
+            rework: normalizeText(row[colMap.rework]),
+            arrivalDate: formatExcelCellDate(row[colMap.arrivalDate]),
+            factory: normalizeText(row[colMap.factory]),
+            battery: normalizeText(row[colMap.battery]),
+            included: true
+        });
+    }
+
+    console.groupCollapsed(
+        `[Order Parser] ${fileName}: ${items.length} valid item(s)`
+    );
+
+    console.log({
+        fileName,
+        sheetName,
+        sheetNames: wb.SheetNames,
+        worksheetRange: ws['!ref'] || '',
+        headerExcelRow: headerRowIdx >= 0 ? headerRowIdx + 1 : null,
+        startExcelRow: startRow + 1,
+        colMap,
+        validItems: items,
+        rejectedRows
+    });
+
+    console.groupEnd();
+
+    return {
+        id: 'ord_' + Date.now() + '_' +
+            Math.random().toString(36).slice(2, 6),
+        fileName,
+        invoiceNo,
+        consignee,
+        destination,
+        deliveryMonth,
+        selected: true,
+        items
+    };
+}
         // =========================================================================
         // 3. ORDER CARDS & AGGREGATION LOGIC
         // =========================================================================
@@ -716,7 +1190,7 @@
 
                 if (kw) {
                     allSelectedOrderItems = allSelectedOrderItems.filter(i =>
-                        [i.jan, i.itemNo, i.desc, i.caseMark, i.invoiceNo].some(v => String(v || '').toLowerCase().includes(kw))
+                        [i.jan, i.itemNo, i.desc, i.caseMark, i.invoiceNo, i.rework, i.arrivalDate, i.factory, i.battery].some(v => String(v || '').toLowerCase().includes(kw))
                     );
                 }
 
@@ -732,12 +1206,16 @@
                         <th class="py-2.5 px-3 border-b border-r">Case Mark</th>
                         <th class="py-2.5 px-3 border-b border-r text-right">應出箱數 (0=Sample)</th>
                         <th class="py-2.5 px-3 border-b border-r text-right">Pack</th>
-                        <th class="py-2.5 px-3 border-b text-right">總件數 (PCS)</th>
+                        <th class="py-2.5 px-3 border-b border-r text-right">總件數 (PCS)</th>
+                        <th class="py-2.5 px-3 border-b border-r">Rework</th>
+                        <th class="py-2.5 px-3 border-b border-r">入荷日</th>
+                        <th class="py-2.5 px-3 border-b border-r">Factory</th>
+                        <th class="py-2.5 px-3 border-b">Battery</th>
                     </tr>
                 `;
 
                 if (allSelectedOrderItems.length === 0) {
-                    tbody.innerHTML = `<tr><td colspan="9" class="py-10 text-center text-slate-400">沒有可顯示的訂單明細行。</td></tr>`;
+                    tbody.innerHTML = `<tr><td colspan="13" class="py-10 text-center text-slate-400">沒有可顯示的訂單明細行。</td></tr>`;
                     return;
                 }
 
@@ -757,7 +1235,11 @@
                                 class="w-20 px-2 py-1 border border-slate-300 rounded text-right font-bold ${Number(item.ctns) === 0 ? 'text-amber-700 bg-amber-50' : 'text-emerald-700 bg-white'} focus:ring-1 focus:ring-emerald-500">
                         </td>
                         <td class="py-2 px-3 border-b border-r text-right text-slate-500">${item.pack || '-'}</td>
-                        <td class="py-2 px-3 border-b text-right text-slate-700">${(Number(item.pcs) || 0).toLocaleString()}</td>
+                        <td class="py-2 px-3 border-b border-r text-right text-slate-700">${(Number(item.pcs) || 0).toLocaleString()}</td>
+                        <td class="py-2 px-3 border-b border-r text-slate-600">${escapeHtml(item.rework || '-')}</td>
+                        <td class="py-2 px-3 border-b border-r text-slate-600">${escapeHtml(item.arrivalDate || '-')}</td>
+                        <td class="py-2 px-3 border-b border-r text-slate-600">${escapeHtml(item.factory || '-')}</td>
+                        <td class="py-2 px-3 border-b text-slate-600">${escapeHtml(item.battery || '-')}</td>
                     </tr>
                 `).join('');
             }
@@ -811,6 +1293,10 @@
             const ctns = parseInt(document.getElementById('add-ctns').value, 10);
             const pack = parseInt(document.getElementById('add-pack').value, 10) || 1;
             const caseMark = document.getElementById('add-casemark').value.trim();
+            const rework = document.getElementById('add-rework').value.trim();
+            const arrivalDate = document.getElementById('add-arrivaldate').value.trim();
+            const factory = document.getElementById('add-factory').value.trim();
+            const battery = document.getElementById('add-battery').value.trim();
 
             if (!jan || !desc || isNaN(ctns) || ctns < 0) {
                 alert('請填寫有效的 JAN Code、貨品名稱及箱數（0 代表 Sample）！');
@@ -847,6 +1333,10 @@
                 pack,
                 kgs: 0,
                 cbm: 0,
+                rework,
+                arrivalDate,
+                factory,
+                battery,
                 included: true
             });
 
@@ -1317,10 +1807,15 @@
             }
 
             // ---------------------------------------------------------------------
-            // SHEET 2: 訂單明細_OrderData (Reference Backup with KGS & M3 from SO Col J & K)
+            // SHEET 2: 訂單明細_OrderData (Reference Backup with KGS, M3 & SO Col N-Q)
             // ---------------------------------------------------------------------
             const wsRef = workbook.addWorksheet('訂單明細_OrderData', { views: [{ showGridLines: true }] });
-            const refHeaders = ['Invoice No.', 'Item #', 'Material No.', 'JAN Code', 'Item Description', 'Case Mark', 'Target CTNS', 'Pack (PCS/CTN)', 'Total PCS', 'Gross Weight (KGS)', 'CBM (M3)'];
+            const refHeaders = [
+                'Invoice No.', 'Item #', 'Material No.', 'JAN Code', 'Item Description',
+                'Case Mark', 'Target CTNS', 'Pack (PCS/CTN)', 'Total PCS',
+                'Gross Weight (KGS)', 'CBM (M3)',
+                'Rework', '入荷日', 'Factory', 'Battery'
+            ];
             const rHead = wsRef.getRow(1);
             rHead.height = 22;
             refHeaders.forEach((h, idx) => {
@@ -1347,11 +1842,17 @@
                 row.getCell(10).numFmt = '0.00';
                 row.getCell(11).value = Number(item.cbm) || 0;
                 row.getCell(11).numFmt = '0.000000';
+                row.getCell(12).value = item.rework || '';
+                row.getCell(13).value = item.arrivalDate || '';
+                row.getCell(14).value = item.factory || '';
+                row.getCell(15).value = item.battery || '';
             });
 
             wsRef.columns = [
                 { width: 16 }, { width: 13 }, { width: 15 }, { width: 18 },
-                { width: 45 }, { width: 18 }, { width: 13 }, { width: 15 }, { width: 13 }, { width: 18 }, { width: 14 }
+                { width: 45 }, { width: 18 }, { width: 13 }, { width: 15 }, { width: 13 },
+                { width: 18 }, { width: 14 },
+                { width: 14 }, { width: 14 }, { width: 18 }, { width: 22 }
             ];
 
             return await workbook.xlsx.writeBuffer();
