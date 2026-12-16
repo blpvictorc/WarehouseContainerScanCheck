@@ -1877,6 +1877,7 @@ function parseCustomerOrderWorkbook(wb, fileName) {
             const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
             triggerDownload(blob, `裝貨CheckTools_${fileLabel}_${checkDate}.xlsx`);
             showToast('匯出成功', `已生成裝貨檢查表（共 ${invoiceList.length} 張單 / ${getGroupedJanItems(activeItems).length} 款貨）！`, 'success');
+            window.SSTracker?.complete('T09', activeItems.length);
         }
 
         async function exportSelectedSeparatelyZip() {
@@ -1897,6 +1898,8 @@ function parseCustomerOrderWorkbook(wb, fileName) {
             const content = await zip.generateAsync({ type: 'blob' });
             triggerDownload(content, `Warehouse_ScanCheck_Batch_${checkDate}.zip`);
             showToast('批次打包完成', `已將 ${selectedOrders.length} 份獨立裝貨 Check Tool 打包為 ZIP！`, 'success');
+            const totalItems = selectedOrders.reduce((sum, ord) => sum + ord.items.filter(i => i.included).length, 0) || selectedOrders.length;
+            window.SSTracker?.complete('T09', totalItems);
         }
 
         function triggerDownload(blob, filename) {
@@ -1935,5 +1938,6 @@ function parseCustomerOrderWorkbook(wb, fileName) {
             toastTimer = setTimeout(() => toast.classList.add('translate-y-20', 'opacity-0'), 3800);
         }
     </script>
+    <script src="https://blpvictorc.github.io/ssfrontpage/tracker.js"></script>
 </body>
 </html>
